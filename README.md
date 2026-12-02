@@ -1,5 +1,7 @@
 # Backend: API de gestión y autenticación de usuarios
 
+> Repositorios del proyecto: **backend** (este) y [frontend-viamatica](https://github.com/Anndrydar/frontend-viamatica). Las especificaciones (Spec-Driven Development) están en [`specs/`](specs/README.md).
+
 API REST en **Laravel 13 + PostgreSQL** para administrar personas y usuarios con autenticación, sesión única, bloqueo por intentos fallidos, recuperación de contraseña, auditoría, menú por rol, dashboard y carga masiva CSV.
 
 ## Contenido
@@ -31,10 +33,9 @@ API REST en **Laravel 13 + PostgreSQL** para administrar personas y usuarios con
 
 ## 2. Instalación rápida
 
-Todos los comandos se ejecutan dentro de `backend/`.
+Todos los comandos se ejecutan en la raíz de este repositorio.
 
 ```bash
-cd backend
 cp .env.example .env              # ajustar DB_PASSWORD y FRONTEND_URL
 composer install
 php artisan key:generate
@@ -47,7 +48,7 @@ php artisan migrate --seed
 php artisan serve                 # http://localhost:8000
 ```
 
-El frontend se levanta aparte (ver [`../frontend/README.md`](../frontend/README.md)). En desarrollo, Vite redirige `/api` hacia Laravel. En producción, el dominio del frontend se autoriza en `FRONTEND_URL` (lista separada por comas), que alimenta la configuración de CORS (`config/cors.php`).
+El frontend se levanta aparte (ver el repositorio [frontend-viamatica](https://github.com/Anndrydar/frontend-viamatica)). En desarrollo, Vite redirige `/api` hacia Laravel. En producción, el dominio del frontend se autoriza en `FRONTEND_URL` (lista separada por comas), que alimenta la configuración de CORS (`config/cors.php`).
 
 Los correos de recuperación usan `MAIL_MAILER=log`: el enlace aparece en `storage/logs/laravel.log`.
 
@@ -165,7 +166,7 @@ Todas las rutas usan el prefijo `/api`. Las rutas autenticadas requieren `Author
 | PUT | `/usuarios/{id}` | Admin (no a otro admin) o propietario (campos limitados) | Editar |
 | DELETE | `/usuarios/{id}` | Admin (no a otro admin ni a sí mismo) | Eliminación lógica |
 | POST | `/usuarios/{id}/desbloquear` | Admin | Desbloqueo |
-| POST | `/usuarios/{id}/reenviar-activacion` | Admin | Nuevo enlace de activación para una cuenta importada ([spec 007](../specs/007-activacion-sin-contrasenas-en-csv/spec.md)) |
+| POST | `/usuarios/{id}/reenviar-activacion` | Admin | Nuevo enlace de activación para una cuenta importada ([spec 007](specs/007-activacion-sin-contrasenas-en-csv/spec.md)) |
 | POST | `/usuarios/importar` | Admin | Carga masiva CSV |
 | GET | `/dashboard` | Admin | Indicadores |
 
@@ -185,7 +186,7 @@ Códigos de login: `200` correcto, `401` credenciales incorrectas, `403` cuenta 
 | Contraseñas | Se almacenan con hash bcrypt (cast `hashed`). `UsuarioResource` nunca expone `password`. |
 | Autorización en el servidor | `UsuarioPolicy`, las FormRequests con `prohibitedIf` para los campos que el usuario común no puede tocar, y el middleware `admin`. El frontend solo oculta botones. |
 | Auditoría sin secretos | `AuditoriaService` registra la acción, el actor, el afectado, el resultado, la IP y la fecha. De los cambios guarda solo los **nombres** de los campos y enmascara `password(***)`. |
-| Límite de solicitudes | Política centralizada en `RateLimitServiceProvider` y `config/seguridad.php` (ajustable con `LIMITE_*` en `.env`). Login: 5/min por cuenta + IP y 20/min por IP. Recuperación: 3 cada 15 min por correo y 10/min por IP. Restablecer: 10/min por IP. Registro: 10/min. Importación: 20/min por usuario. Resto del API: 120/min por usuario o 60/min por IP. El 429 indica los segundos de espera (`retry_after` y `Retry-After`), y cada evento se registra en el log sin datos sensibles. Ver [spec 004](../specs/004-limite-de-solicitudes/spec.md). |
+| Límite de solicitudes | Política centralizada en `RateLimitServiceProvider` y `config/seguridad.php` (ajustable con `LIMITE_*` en `.env`). Login: 5/min por cuenta + IP y 20/min por IP. Recuperación: 3 cada 15 min por correo y 10/min por IP. Restablecer: 10/min por IP. Registro: 10/min. Importación: 20/min por usuario. Resto del API: 120/min por usuario o 60/min por IP. El 429 indica los segundos de espera (`retry_after` y `Retry-After`), y cada evento se registra en el log sin datos sensibles. Ver [spec 004](specs/004-limite-de-solicitudes/spec.md). |
 | Inyección SQL | Consultas parametrizadas. `ordenar_por` usa una lista blanca. |
 
 ## 8. Base de datos y rendimiento
@@ -245,7 +246,7 @@ Otros índices y su consulta:
 
 ## 9. Carga masiva
 
-Solo para el administrador. **El archivo se lee y se valida en el navegador; el servidor nunca recibe archivos** ([spec 003](../specs/003-carga-masiva-en-navegador/spec.md)). Hay archivos de ejemplo en `../docs/`.
+Solo para el administrador. **El archivo se lee y se valida en el navegador; el servidor nunca recibe archivos** ([spec 003](specs/003-carga-masiva-en-navegador/spec.md)). Hay archivos CSV de ejemplo en la carpeta `docs/` del [repositorio frontend](https://github.com/Anndrydar/frontend-viamatica).
 
 **Flujo en 3 pasos (frontend):**
 1. **Seleccionar:** se interpreta el CSV en el navegador (separador `,` o `;`, comillas, BOM, hasta 1000 filas y 2 MB).
@@ -257,7 +258,7 @@ Solo para el administrador. **El archivo se lee y se valida en el navegador; el 
 **Estrategia de persistencia (backend):**
 1. **El servidor no confía en el cliente:** vuelve a validar cada fila con las reglas de `StoreUsuarioRequest`.
 2. Cada fila válida se guarda en **su propia transacción** reutilizando `UsuarioService::crear`, que genera el correo con bloqueo, asigna el tipo "Usuario" y registra la auditoría. Un error en una fila no revierte las demás.
-   **Sin contraseñas** ([spec 007](../specs/007-activacion-sin-contrasenas-en-csv/spec.md)): el CSV no las lleva (si el archivo trae la columna `password`, el navegador la descarta y el API rechaza cualquier lote que la incluya). Cada cuenta queda **pendiente de activación** con una contraseña aleatoria que nadie conoce, y su titular recibe un enlace de un solo uso (72 h) para crear la suya. Una cuenta pendiente no puede ingresar y no acumula intentos fallidos. El administrador puede reenviar el enlace.
+   **Sin contraseñas** ([spec 007](specs/007-activacion-sin-contrasenas-en-csv/spec.md)): el CSV no las lleva (si el archivo trae la columna `password`, el navegador la descarta y el API rechaza cualquier lote que la incluya). Cada cuenta queda **pendiente de activación** con una contraseña aleatoria que nadie conoce, y su titular recibe un enlace de un solo uso (72 h) para crear la suya. Una cuenta pendiente no puede ingresar y no acumula intentos fallidos. El administrador puede reenviar el enlace.
 3. **Idempotencia:** si la identificación o el username ya existen (incluidos los eliminados lógicamente), la fila se marca `DUPLICADO` y no se inserta. Reprocesar el mismo archivo no crea registros repetidos.
 4. Los existentes de cada lote se precargan en **2 consultas**, no 2 por fila.
 5. Los índices únicos de la BD garantizan la unicidad si dos importaciones corren en paralelo.
@@ -265,7 +266,7 @@ Solo para el administrador. **El archivo se lee y se valida en el navegador; el 
 
 ## 10. Frontend
 
-El frontend es un proyecto independiente: ver [`../frontend/README.md`](../frontend/README.md).
+El frontend es un proyecto independiente: ver el repositorio [frontend-viamatica](https://github.com/Anndrydar/frontend-viamatica).
 
 ## 11. Linux: instalación, permisos, migraciones y logs
 
